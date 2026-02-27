@@ -3,6 +3,7 @@
 ## Zasady ogólne
 - Wszystkie repozytoria operują na modelach domenowych – mapowanie do/z encji bazodanowych należy wyłącznie do warstwy data
 - Brak mechanizmu pending changes – każda zmiana stanu tury trafia do bazy natychmiast
+- Wszystkie operacje mogące się nie powieść zwracają `Result<D, DataError.Local>` lub `EmptyResult<DataError.Local>`
 
 ---
 
@@ -76,10 +77,10 @@ data class GameSession(
 ### TurnRepository
 ```kotlin
 interface TurnRepository {
-    suspend fun addTurn(turn: Turn)
-    suspend fun updateTurn(turn: Turn)
-    suspend fun getLastTurn(gameId: Long): Turn?
-    suspend fun getTurnsForGame(gameId: Long): List<Turn>
+    suspend fun addTurn(turn: Turn): EmptyResult<DataError.Local>
+    suspend fun updateTurn(turn: Turn): EmptyResult<DataError.Local>
+    suspend fun getLastTurn(gameId: Long): Result<Turn?, DataError.Local>
+    suspend fun getTurnsForGame(gameId: Long): Result<List<Turn>, DataError.Local>
 }
 ```
 - Kolejność tur gwarantowana przez `ORDER BY number ASC` w DAO
@@ -87,11 +88,11 @@ interface TurnRepository {
 ### GameRepository
 ```kotlin
 interface GameRepository {
-    suspend fun addGame(config: GameConfig): Long
-    suspend fun getGame(gameId: Long): Game?
-    suspend fun getActiveGame(): Game?
-    suspend fun getGames(): List<Game>
-    suspend fun saveGameAsFinished(gameId: Long)
+    suspend fun addGame(config: GameConfig): Result<Long, DataError.Local>
+    suspend fun getGame(gameId: Long): Result<Game?, DataError.Local>
+    suspend fun getActiveGame(): Result<Game?, DataError.Local>
+    suspend fun getGames(): Result<List<Game>, DataError.Local>
+    suspend fun saveGameAsFinished(gameId: Long): EmptyResult<DataError.Local>
 }
 ```
 
@@ -107,17 +108,18 @@ class GameSessionCoordinator(
 ) {
     val currentSession: StateFlow<GameSession?>
 
-    suspend fun startSession(gameId: Long)
-    suspend fun finishSession()
-    suspend fun completeTurn(durationMillis: Long)
+    suspend fun startSession(gameId: Long): EmptyResult<DataError.Local>
+    suspend fun finishSession(): EmptyResult<DataError.Local>
+    suspend fun completeTurn(durationMillis: Long): EmptyResult<DataError.Local>
     suspend fun selectTurn(turn: Turn)
-    suspend fun updateSelectedTurnDice(redDice: Int?, yellowDice: Int?, eventDice: EventDiceType?)
-    suspend fun updateSelectedTurnDuration(durationMillis: Long)
+    suspend fun updateSelectedTurnDice(redDice: Int?, yellowDice: Int?, eventDice: EventDiceType?): EmptyResult<DataError.Local>
+    suspend fun updateSelectedTurnDuration(durationMillis: Long): EmptyResult<DataError.Local>
 }
 ```
 - Singleton w Koin
 - `startSession` czyści poprzedni stan przed inicjalizacją – obsługuje zarówno nową grę jak i wznowienie
 - Nie jest interfejsem – testowany przez wstrzykiwanie fałszywych repozytoriów
+- `selectTurn` nie zwraca Result – czysta operacja in-memory bez możliwości błędu
 
 ---
 
