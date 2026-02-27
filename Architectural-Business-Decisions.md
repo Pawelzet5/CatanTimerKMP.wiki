@@ -63,9 +63,12 @@ enum class GameStatus { ACTIVE, FINISHED }
 data class GameSession(
     val game: Game,
     val selectedTurn: Turn,
-    val recentTurns: List<Turn>, // max 3 poprzednie tury dostępne do nawigacji
-    val totalTurnsPlayed: Int
-)
+    val recentTurns: List<Turn> // max 3 poprzednie tury dostępne do nawigacji
+) {
+    val isViewingActiveTurn: Boolean
+        get() = recentTurns.maxOfOrNull { it.number }
+            ?.let { selectedTurn.number > it } ?: true
+}
 ```
 - `selectedTurn` inicjalizowane jako ostatnia tura przy `startSession`
 - Brak osobnej `activeTurn` – ostatnia tura dostępna przez `getLastTurn` z repozytorium
@@ -111,7 +114,8 @@ class GameSessionCoordinator(
     suspend fun startSession(gameId: Long): EmptyResult<DataError.Local>
     suspend fun finishSession(): EmptyResult<DataError.Local>
     suspend fun completeTurn(durationMillis: Long): EmptyResult<DataError.Local>
-    suspend fun selectTurn(turn: Turn)
+    fun selectTurn(turn: Turn)
+    suspend fun selectActiveTurn(): EmptyResult<DataError.Local>
     suspend fun updateSelectedTurnDice(redDice: Int?, yellowDice: Int?, eventDice: EventDiceType?): EmptyResult<DataError.Local>
     suspend fun updateSelectedTurnDuration(durationMillis: Long): EmptyResult<DataError.Local>
 }
@@ -120,6 +124,7 @@ class GameSessionCoordinator(
 - `startSession` czyści poprzedni stan przed inicjalizacją – obsługuje zarówno nową grę jak i wznowienie
 - Nie jest interfejsem – testowany przez wstrzykiwanie fałszywych repozytoriów
 - `selectTurn` nie zwraca Result – czysta operacja in-memory bez możliwości błędu
+- `selectActiveTurn` enkapsuluje powrót do aktywnej tury – ViewModel nie musi samodzielnie orkiestrować `getLastTurn` + `selectTurn`
 
 ---
 
