@@ -15,6 +15,7 @@ data class Turn(
     val id: Long = 0L,
     val number: Int,
     val playerId: Long,
+    val secondaryPlayerId: Long? = null,
     val redDice: Int? = null,
     val yellowDice: Int? = null,
     val eventDice: EventDiceType? = null,
@@ -22,7 +23,12 @@ data class Turn(
 )
 ```
 - Tura zapisywana do bazy natychmiast przy tworzeniu i nadpisywana przy każdej zmianie
-- `eventDice` jest zawsze nullem dla trybów innych niż `CITIES_AND_KNIGHTS`
+- `id` nadawane przez bazę – `addTurn` zwraca `Result<Long, DataError.Local>`, koordynator natychmiast aktualizuje obiekt przez `copy(id = ...)`
+- `number` liczony od zera – UI wyświetla `number + 1`
+- `number % players.size` wyznacza indeks gracza głównego w `players`
+- `eventDice` jest zawsze nullem gdy `GameExpansion.CITIES_AND_KNIGHTS` nie jest w `expansions`
+- `secondaryPlayerId` jest nullem gdy `specialTurnRuleEnabled = false`; ustawiane przez `TurnFactory` jako `players[(playerIndex + 3) % players.size]`
+- `durationMillis` sumuje czas obu graczy przy `specialTurnRule` – brak osobnego pola dla secondary
 
 ### Player
 ```kotlin
@@ -36,16 +42,30 @@ data class Player(
 ### GameConfig
 ```kotlin
 data class GameConfig(
-    val gameMode: GameMode,
     val turnDurationMillis: Long,
+    val expansions: Set<GameExpansion>,
+    val specialTurnRuleEnabled: Boolean,
     val players: List<Player>
-)
+) {
+    init {
+        require(!specialTurnRuleEnabled || players.size >= 5) {
+            "Special turn rule requires at least 5 players"
+        }
+    }
+
+    val hasEventDice: Boolean
+        get() = GameExpansion.CITIES_AND_KNIGHTS in expansions
+}
+
+enum class GameExpansion {
+    SEAFARERS,
+    CITIES_AND_KNIGHTS
+}
 ```
+- `GameMode` zastąpiony przez `Set<GameExpansion>` – tryby nie są wzajemnie wykluczające się
+- `STANDARD` to domyślny stan gdy `expansions` jest puste – nie potrzebuje osobnego enuma
 - Tryb bez timera nie jest przewidziany
-- `GameMode.CITIES_AND_KNIGHTS` jako jedyny tryb udostępniający `eventDice`:
-```kotlin
-fun GameMode.supportsEventDice(): Boolean = this == GameMode.CITIES_AND_KNIGHTS
-```
+- `specialTurnRuleEnabled` – mechanika 5-6 graczy: gracz główny rzuca kośćmi → timer gracza głównego → timer gracza `+3` → następna tura
 
 ### Game
 ```kotlin
@@ -65,13 +85,28 @@ data class GameSession(
     val selectedTurn: Turn,
     val recentTurns: List<Turn> // max 3 poprzednie tury dostępne do nawigacji
 ) {
-    val isViewingActiveTurn: Boolean
+    val isActiveTurnSelected: Boolean
         get() = recentTurns.maxOfOrNull { it.number }
             ?.let { selectedTurn.number > it } ?: true
 }
 ```
 - `selectedTurn` inicjalizowane jako ostatnia tura przy `startSession`
 - Brak osobnej `activeTurn` – ostatnia tura dostępna przez `getLastTurn` z repozytorium
+- `totalTurnsPlayed` usunięte – redundantne, możliwe do wyliczenia gdy potrzebne
+- `isActiveTurnSelected` jest prawdziwe gdy `recentTurns` jest puste lub `selectedTurn.number` jest wyższy niż max w `recentTurns`
+
+---
+
+## TurnFactory
+```kotlin
+object TurnFactory {
+    fun createFirst(config: GameConfig): Turn
+    fun createNext(currentTurn: Turn, config: GameConfig): Turn
+}
+```
+- Wydzielona logika tworzenia tur – `GameSessionCoordinator` używa `TurnFactory` zamiast inline'owej logiki
+- `createFirst`: `number = 0`, `playerIndex = 0`, secondary = `players[(0 + 3) % players.size]` gdy `specialTurnRuleEnabled`
+- `createNext`: `nextNumber = currentTurn.number + 1`, `playerIndex = nextNumber % players.size`, secondary = `players[(playerIndex + 3) % players.size]`
 
 ---
 
@@ -80,24 +115,27 @@ data class GameSession(
 ### TurnRepository
 ```kotlin
 interface TurnRepository {
-    suspend fun addTurn(turn: Turn): EmptyResult<DataError.Local>
+    suspend fun addTurn(turn: Turn): Result<Long, DataError.Local>
     suspend fun updateTurn(turn: Turn): EmptyResult<DataError.Local>
-    suspend fun getLastTurn(gameId: Long): Result<Turn?, DataError.Local>
+    suspend fun getLastTurn(gameId: Long): Result<Turn, DataError.Local>
     suspend fun getTurnsForGame(gameId: Long): Result<List<Turn>, DataError.Local>
 }
 ```
+- `addTurn` zwraca `Result<Long>` z nadanym przez bazę `id` – nie `EmptyResult`
+- `getLastTurn` zwraca `NOT_FOUND` gdy brak tur – nie `Result<Turn?>`
 - Kolejność tur gwarantowana przez `ORDER BY number ASC` w DAO
 
 ### GameRepository
 ```kotlin
 interface GameRepository {
     suspend fun addGame(config: GameConfig): Result<Long, DataError.Local>
-    suspend fun getGame(gameId: Long): Result<Game?, DataError.Local>
-    suspend fun getActiveGame(): Result<Game?, DataError.Local>
+    suspend fun getGame(gameId: Long): Result<Game, DataError.Local>
+    suspend fun getActiveGame(): Result<Game, DataError.Local>
     suspend fun getGames(): Result<List<Game>, DataError.Local>
     suspend fun saveGameAsFinished(gameId: Long): EmptyResult<DataError.Local>
 }
 ```
+- `getGame` zwraca `NOT_FOUND` gdy brak gry – nie `Result<Game?>`
 
 ---
 
@@ -106,14 +144,13 @@ interface GameRepository {
 ```kotlin
 class GameSessionCoordinator(
     private val gameRepository: GameRepository,
-    private val playerRepository: PlayerRepository,
     private val turnRepository: TurnRepository
 ) {
     val currentSession: StateFlow<GameSession?>
 
     suspend fun startSession(gameId: Long): EmptyResult<DataError.Local>
     suspend fun finishSession(): EmptyResult<DataError.Local>
-    suspend fun completeTurn(durationMillis: Long): EmptyResult<DataError.Local>
+    suspend fun completeTurn(durationMillis: Long): Result<Unit, Error>
     fun selectTurn(turn: Turn)
     suspend fun selectActiveTurn(): EmptyResult<DataError.Local>
     suspend fun updateSelectedTurnDice(redDice: Int?, yellowDice: Int?, eventDice: EventDiceType?): EmptyResult<DataError.Local>
@@ -122,9 +159,32 @@ class GameSessionCoordinator(
 ```
 - Singleton w Koin
 - `startSession` czyści poprzedni stan przed inicjalizacją – obsługuje zarówno nową grę jak i wznowienie
+- `PlayerRepository` usunięty z zależności – gracze dostępni przez `game.config.players`
 - Nie jest interfejsem – testowany przez wstrzykiwanie fałszywych repozytoriów
 - `selectTurn` nie zwraca Result – czysta operacja in-memory bez możliwości błędu
 - `selectActiveTurn` enkapsuluje powrót do aktywnej tury – ViewModel nie musi samodzielnie orkiestrować `getLastTurn` + `selectTurn`
+- `completeTurn` zwraca `Result<Unit, Error>` i używa `IllegalOperationError` gdy `!isActiveTurnSelected` – UI powinno blokować przycisk "Dalej" na podstawie `isActiveTurnSelected`
+
+### IllegalOperationError
+```kotlin
+data object IllegalOperationError : Error
+```
+- `data object` zamiast interfejsu – umożliwia porównywanie przez `==` i użycie w `when`
+- Używany przez `completeTurn` gdy wywoływane podczas przeglądania historii
+
+---
+
+## Testowanie
+
+### DataPreparer (funkcje pomocnicze do testów)
+- Prefix `make` – funkcje `makeTestPlayers`, `makeTestGame`, `makeTestGameConfig`, `makeTestTurn`, `makeTestTurns`
+- Umieszczony w pakiecie domenowym obok testów
+
+### FakeTurnRepository
+- `addTurn` zwraca `Result<Long>` z auto-inkrementowanym `nextId`
+- `addTurns(vararg turns)` do prepopulacji – przesuwa `nextId` powyżej największego `id` aby uniknąć kolizji
+- `clear()` resetuje `nextId = 1L` oraz wszystkie flagi błędów
+- Granularne flagi błędów: `shouldFailOnAdd`, `shouldFailOnUpdate`, `shouldFailOnGetLast`, `shouldFailOnGetAll`
 
 ---
 
@@ -148,6 +208,6 @@ class GameSessionCoordinator(
 
 ### Nawigacja
 - `GameNavGraph` jako zagnieżdżony graf nawigacyjny z własnym `Scaffold` i `TopAppBar`
-- `TopAppBar` z numerem tury oraz przyciskami back/forward zarządzany przez `GameViewModel`
+- `TopAppBar` z numerem tury (`turn.number + 1`) oraz przyciskami back/forward zarządzany przez `GameViewModel`
 - `AppViewModel` obserwuje tylko `hasActiveSession` na potrzeby `NavigationDrawer`
 - Osobne Composable dla `DICE_SELECTION`, `ROBBER`, `TIMER` z `SharedViewModel` scopowanym do `GameNavGraph`
