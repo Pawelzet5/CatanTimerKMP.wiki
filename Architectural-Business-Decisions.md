@@ -82,18 +82,20 @@ enum class GameStatus { ACTIVE, FINISHED }
 ```kotlin
 data class GameSession(
     val game: Game,
+    val latestTurn: Turn,
     val selectedTurn: Turn,
     val recentTurns: List<Turn> // max 3 poprzednie tury dostępne do nawigacji
 ) {
     val isActiveTurnSelected: Boolean
-        get() = recentTurns.maxOfOrNull { it.number }
-            ?.let { selectedTurn.number > it } ?: true
+        get() = selectedTurn.id == latestTurn.id
 }
 ```
-- `selectedTurn` inicjalizowane jako ostatnia tura przy `startSession`
-- Brak osobnej `activeTurn` – ostatnia tura dostępna przez `getLastTurn` z repozytorium
+- `selectedTurn` inicjalizowane jako ostatnia tura przy `startSession`, równe `latestTurn`
+- `latestTurn` przechowuje bezpośrednią referencję do aktywnej tury – eliminuje potrzebę odpytywania bazy w `completeTurn` i `selectActiveTurn`
+- `latestTurn` aktualizowane przy `startSession` (jako `currentTurn`) oraz przy `completeTurn` (jako `nextTurnWithId`)
+- `isActiveTurnSelected` uproszczone do porównania `id` – nie wymaga już inferowania pozycji aktywnej tury przez `recentTurns`
+- `recentTurns` jest listą tur poprzedzających `latestTurn`, nie kursora `selectedTurn` – przesuwa się wyłącznie przy `completeTurn`
 - `totalTurnsPlayed` usunięte – redundantne, możliwe do wyliczenia gdy potrzebne
-- `isActiveTurnSelected` jest prawdziwe gdy `recentTurns` jest puste lub `selectedTurn.number` jest wyższy niż max w `recentTurns`
 
 ---
 
@@ -124,6 +126,7 @@ interface TurnRepository {
 - `addTurn` zwraca `Result<Long>` z nadanym przez bazę `id` – nie `EmptyResult`
 - `getLastTurn` zwraca `NOT_FOUND` gdy brak tur – nie `Result<Turn?>`
 - Kolejność tur gwarantowana przez `ORDER BY number ASC` w DAO
+- `getLastTurn` nie jest już wywoływane przez `GameSessionCoordinator` w `completeTurn` ani `selectActiveTurn` – aktywna tura dostępna przez `session.latestTurn`
 
 ### GameRepository
 ```kotlin
@@ -152,7 +155,7 @@ class GameSessionCoordinator(
     suspend fun finishSession(): EmptyResult<DataError.Local>
     suspend fun completeTurn(durationMillis: Long): Result<Unit, Error>
     fun selectTurn(turn: Turn)
-    suspend fun selectActiveTurn(): EmptyResult<DataError.Local>
+    fun selectActiveTurn()
     suspend fun updateSelectedTurnDice(redDice: Int?, yellowDice: Int?, eventDice: EventDiceType?): EmptyResult<DataError.Local>
     suspend fun updateSelectedTurnDuration(durationMillis: Long): EmptyResult<DataError.Local>
 }
@@ -161,9 +164,10 @@ class GameSessionCoordinator(
 - `startSession` czyści poprzedni stan przed inicjalizacją – obsługuje zarówno nową grę jak i wznowienie
 - `PlayerRepository` usunięty z zależności – gracze dostępni przez `game.config.players`
 - Nie jest interfejsem – testowany przez wstrzykiwanie fałszywych repozytoriów
-- `selectTurn` nie zwraca Result – czysta operacja in-memory bez możliwości błędu
-- `selectActiveTurn` enkapsuluje powrót do aktywnej tury – ViewModel nie musi samodzielnie orkiestrować `getLastTurn` + `selectTurn`
+- `selectTurn` nie zwraca Result – czysta operacja in-memory bez możliwości błędu; gdy sesja jest null operacja jest ignorowana z logiem diagnostycznym
+- `selectActiveTurn` enkapsuluje powrót do aktywnej tury przez ustawienie `selectedTurn = latestTurn` – czysta operacja in-memory, nie może zwrócić błędu; ViewModel nie musi samodzielnie orkiestrować `getLastTurn` + `selectTurn`
 - `completeTurn` zwraca `Result<Unit, Error>` i używa `IllegalOperationError` gdy `!isActiveTurnSelected` – UI powinno blokować przycisk "Dalej" na podstawie `isActiveTurnSelected`
+- Współbieżne wywołania `updateSelectedTurnDice` i `updateSelectedTurnDuration` mogą prowadzić do utraty danych (clobber) – serializacja wywołań jest odpowiedzialnością ViewModelu, nie koordynatora
 
 ### IllegalOperationError
 ```kotlin
