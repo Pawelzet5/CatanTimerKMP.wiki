@@ -1,110 +1,45 @@
-# Commit Guidelines
+<html><head></head><body><h1>📋 Commit Guidelines</h1>
+<h2>🧱 Format wiadomości commita</h2>
+<p>Każda wiadomość commita powinna mieć następującą strukturę:</p>
+<pre><code>&lt;type&gt;(&lt;scope&gt;): &lt;short summary&gt;
 
-Ten dokument opisuje zasady pisania czytelnych i spójnych wiadomości commitów.  
-Celem jest ułatwienie przeglądu zmian, generowania changelogów oraz śledzenia historii projektu.
+[opcjonalne ciało wiadomości]
 
----
+[opcjonalne stopki]
+</code></pre>
+<h3>Przykład</h3>
+<pre><code>feat(auth): add JWT token refresh mechanism
 
-## 1. Struktura commit message
+Implemented automatic token refresh to improve UX.
+Tokens are now refreshed 5 minutes before expiration.
 
-Każdy commit powinien mieć formę zgodną ze standardem **Conventional Commits**:
+Closes #142
+</code></pre>
+<hr>
+<h2>🏷️ Typy commitów (Conventional Commits)</h2>
 
-<type>(<scope>): <short description>
+Typ | Opis
+-- | --
+feat | Nowa funkcjonalność
+fix | Naprawa błędu
+docs | Zmiany w dokumentacji
+style | Formatowanie kodu (bez zmian logiki)
+refactor | Refaktoryzacja kodu (bez nowych funkcji ani bugfixów)
+perf | Zmiany poprawiające wydajność
+test | Dodanie lub poprawienie testów
+build | Zmiany w systemie budowania lub zależnościach
+ci | Zmiany w plikach CI/CD
+chore | Inne zmiany, które nie modyfikują kodu produkcyjnego
+revert | Cofnięcie poprzedniego commita
 
-[optional body]
 
-[optional footer(s)]
-
-text
-
-### Przykład
-
-feat(auth): add email login flow
-
-Implemented new login flow with support for email and password.
-Includes form validation and basic error handling.
-
-BREAKING CHANGE: login API endpoint changed from /user/login to /auth/login
-
-text
-
----
-
-## 2. Typy commitów
-
-Używaj jednego z poniższych typów:
-
-- **feat** – nowa funkcja lub nowa część logiki aplikacji  
-- **fix** – poprawka błędu lub regressu  
-- **refactor** – zmiana struktury kodu bez zmiany zachowania  
-- **perf** – poprawa wydajności  
-- **test** – dodanie, poprawa lub reorganizacja testów  
-- **chore** – zadania techniczne, konfiguracja, CI/CD, build, zależności  
-- **docs** – zmiany w dokumentacji  
-- **style** – zmiany nie wpływające na logikę (formatowanie, importy)  
-
----
-
-## 3. Scope (zakres)
-
-`<scope>` jest **opcjonalny**, ale zalecany.  
-Powinien określać część systemu, której dotyczy zmiana (np. `auth`, `ui`, `network`, `database`, `compose`).
-
-Przykłady:
-
-- `fix(ui): align buttons on login screen`
-- `feat(database): migrate user table`
-- `refactor(compose): simplify HomeScreen layout`
-
----
-
-## 4. Treść krótkiego opisu
-
-- Maksymalnie **70 znaków**  
-- Używaj **trybu rozkazującego**: „add”, „update”, „remove” zamiast „added”, „updated”, „removed”  
-- Nie zaczynaj wielką literą i nie kończ kropką  
-- Nie powtarzaj słowa typu w opisie, np. `feat: add new feature` → źle  
-
----
-
-## 5. Dalsza część wiadomości (body)
-
-- Używaj, gdy commit wymaga wyjaśnienia przyczyny lub kontekstu zmiany  
-- Możesz podać **uzasadnienie**, kontekst techniczny lub link do zgłoszenia (np. Jira, GitHub issue)  
-- Oddzielaj akapity pustą linią  
-
----
-
-## 6. Footery
-
-Footer używany jest do:
-
-- **BREAKING CHANGE:** opisujących niekompatybilne zmiany  
-- **Refs / Closes / Fixes:** odwołań do issue trackerów  
-
-Przykłady:
-
-BREAKING CHANGE: removed deprecated ViewModel API
-Closes #125
-
-text
-
----
-
-## 7. Dodatkowe dobre praktyki
-
-- Każdy commit powinien być **atomowy** – wprowadzać jedną logiczną zmianę  
-- Nie commituj plików builda, logów ani zależności generowanych automatycznie  
-- Upewnij się, że projekt **buduje się** i przechodzi testy przed commitowaniem  
-- Używaj `git rebase -i` do porządkowania historii przed PR  
-- W dużych zmianach preferuj serię mniejszych commitów zamiast jednego dużego  
-
----
-
-## 8. Szybkie przykłady
-
-feat(ui): implement profile screen header
-fix(network): handle timeout gracefully
-refactor(auth): reuse login validation logic
-chore(deps): update ktor-client to 3.0.0
-docs(readme): add setup instructions
+<hr>
+<h2>✅ Checklist przed commitem</h2>
+<ul>
+<li>[ ] Commit zawiera <strong>jedną logiczną zmianę</strong></li>
+<li>[ ] Nagłówek jest krótki i zrozumiały</li>
+<li>[ ] Typ commita jest odpowiednio dobrany</li>
+<li>[ ] Testy przechodzą (<code>npm test</code> / <code>pytest</code> / etc.)</li>
+<li>[ ] Brak zbędnych plików (logi, <code>.env</code>, pliki tymczasowe)</li>
+<li>[ ] Issue/ticket jest powiązany w stopce (jeśli dotyczy)</li>
+</ul></body></html>
